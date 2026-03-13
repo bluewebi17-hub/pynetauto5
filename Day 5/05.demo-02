@@ -1,0 +1,74 @@
+# Nornir 병렬 설정 가이드
+
+## 1) 설치 및 준비
+Nornir는 프레임워크이므로 Netmiko 관련 플러그인과 함께 설치해야 합니다.
+
+```bash
+pip install nornir nornir_utils nornir_netmiko
+```
+
+## 2) 스크립트 개요
+아래 코드는 Spine-Leaf 토폴로지 장비들에 동시에 접속하여 OSPF 설정을 배포하는 예제입니다.
+
+- 전제 조건: 장비가 부팅되어 있고 콘솔 접속 가능해야 합니다.
+- 참고: 일반적으로 Nornir 인벤토리는 YAML로 관리하지만, 이 예제는 즉시 실행을 위해 코드 내에서 동적으로 인벤토리를 구성합니다.
+
+## 3) Python 예제 코드
+
+```python
+from nornir import InitNornir
+from nornir_netmiko.tasks import netmiko_send_config
+from nornir_utils.plugins.functions import print_result
+from gns3fy import Gns3Connector, Project
+
+# --- [설정] ---
+GNS3_IP = "192.168.123.128"
+PROJECT_NAME = "Spine_Leaf_Auto_Lab"
+
+# 1. GNS3 API를 통해 현재 실행 중인 장비 정보(IP, Port) 가져오기
+connector = Gns3Connector(url=f"http://{GNS3_IP}:3080")
+project = Project(name=PROJECT_NAME, connector=connector)
+project.open()
+
+# Nornir용 인벤토리 구성 (GNS3 데이터를 기반으로 동적 생성)
+hosts = {}
+for node in project.nodes:
+    hosts[node.name] = {
+        "hostname": node.console_host,
+        "port": node.console_port,
+        "platform": "cisco_ios",
+        "groups": ["spines" if "Spine" in node.name else "leafs"],
+    }
+
+inventory = {
+    "hosts": hosts,
+    "groups": {
+        "spines": {"data": {"role": "spine"}},
+        "leafs": {"data": {"role": "leaf"}},
+    },
+}
+
+# 2. Nornir 초기화
+nr = InitNornir(
+    inventory={
+        "plugin": "DictInventory",
+        "options": {"hosts": hosts, "groups": inventory["groups"]},
+    },
+    runner={"plugin": "threaded", "options": {"num_workers": 20}},
+)
+
+# 3. 실행할 OSPF 설정 정의
+def configure_ospf(task):
+    # 장비별로 다른 설정을 넣고 싶다면 task.host.name 등을 활용 가능
+    commands = [
+        "router ospf 1",
+        "network 0.0.0.0 255.255.255.255 area 0",
+        "exit",
+    ]
+    task.run(task=netmiko_send_config, config_commands=commands)
+
+# 4. 병렬 실행 및 결과 출력
+print(f"[*] {len(hosts)}대 장비에 동시에 OSPF 설정을 배포 중입니다...")
+result = nr.run(task=configure_ospf)
+print_result(result)
+```
