@@ -73,7 +73,7 @@ with ConnectHandler(**cisco_router) as net_connect:
         dest_file=dest_file,
         file_system=file_system,
         direction='put', # put: 업로드, get: 다운로드
-        overwrite=True,  # 기존 파일이 있으면 덮어쓰기
+        overwrite_file=True,  # 기존 파일이 있으면 덮어쓰기
     )
     
     print("-" * 50)
